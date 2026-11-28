@@ -6,4 +6,14 @@ Mokei is built around one idea: the fastest path to a first success. Place a sha
 
 Status: MVP under development. The product specification lives in [docs/SPEC.md](docs/SPEC.md) (Japanese).
 
+## Development
+
+```sh
+npm ci
+npm test
+npm run build
+node scripts/verify-electron.mjs  # Linux headless verification; requires xvfb-run
+npm start                         # build and launch locally
+```
+
 License: MIT.
