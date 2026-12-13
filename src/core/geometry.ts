@@ -18,27 +18,28 @@ export function createPrimitiveGeometry(kind: Exclude<ModelObject['kind'], 'mesh
   }
 }
 
-export function geometryFromData(data: MeshGeometryData): THREE.BufferGeometry {
+export function geometryFromData(data: MeshGeometryData, computeNormals = true): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(data.positions, 3));
   geometry.setIndex(data.indices);
-  geometry.computeVertexNormals();
-  geometry.computeBoundingBox();
-  geometry.computeBoundingSphere();
+  if (computeNormals) geometry.computeVertexNormals();
   return geometry;
 }
 
 export function geometryToData(geometry: THREE.BufferGeometry): MeshGeometryData {
   const position = geometry.getAttribute('position');
-  const positions: number[] = [];
-  for (let i = 0; i < position.count; i++) {
-    positions.push(position.getX(i), position.getY(i), position.getZ(i));
+  const positions = new Array<number>(position.count * 3);
+  for (let i = 0, write = 0; i < position.count; i++) {
+    positions[write++] = position.getX(i);
+    positions[write++] = position.getY(i);
+    positions[write++] = position.getZ(i);
   }
-  const indices: number[] = [];
+  const indexCount = geometry.index ? geometry.index.count : position.count;
+  const indices = new Array<number>(indexCount);
   if (geometry.index) {
-    for (let i = 0; i < geometry.index.count; i++) indices.push(geometry.index.getX(i));
+    for (let i = 0; i < geometry.index.count; i++) indices[i] = geometry.index.getX(i);
   } else {
-    for (let i = 0; i < position.count; i++) indices.push(i);
+    for (let i = 0; i < position.count; i++) indices[i] = i;
   }
   return { positions, indices };
 }
@@ -54,10 +55,10 @@ export function sharedPrimitiveGeometry(kind: Exclude<ModelObject['kind'], 'mesh
   return geometry;
 }
 
-export function meshGeometry(object: ModelObject): THREE.BufferGeometry {
+export function meshGeometry(object: ModelObject, computeNormals = true): THREE.BufferGeometry {
   if (object.kind === 'mesh') {
     if (!object.geometry) throw new Error(`mesh object ${object.name} has no geometry`);
-    return geometryFromData(object.geometry);
+    return geometryFromData(object.geometry, computeNormals);
   }
   return sharedPrimitiveGeometry(object.kind);
 }

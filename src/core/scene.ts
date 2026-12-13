@@ -207,34 +207,59 @@ export class SceneStore {
 export function validateObject(raw: unknown): ModelObject | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
-  const readVec = (input: unknown, fallback: Vec3): Vec3 => {
-    if (!input || typeof input !== 'object') return fallback;
+  const maxFloat32Magnitude = 3.4028234663852886e38;
+  const readVec = (input: unknown, fallback: Vec3): Vec3 | null => {
+    if (input === undefined) return fallback;
+    if (!input || typeof input !== 'object') return null;
     const record = input as Record<string, unknown>;
     const x = Number(record.x);
     const y = Number(record.y);
     const z = Number(record.z);
-    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) ? { x, y, z } : fallback;
+    return Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)
+      && Math.abs(x) <= maxFloat32Magnitude && Math.abs(y) <= maxFloat32Magnitude && Math.abs(z) <= maxFloat32Magnitude
+      ? { x, y, z }
+      : null;
   };
   const kind = typeof value.kind === 'string' && ['box', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'mesh'].includes(value.kind)
     ? (value.kind as PrimitiveKind)
     : null;
   if (!kind || typeof value.id !== 'string' || typeof value.name !== 'string') return null;
   const color = typeof value.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.color) ? value.color : '#8ab4f8';
+  const position = readVec(value.position, vec3());
+  const rotation = readVec(value.rotation, vec3());
+  const scale = readVec(value.scale, vec3(1, 1, 1));
+  if (!position || !rotation || !scale) return null;
   const object: ModelObject = {
     id: value.id,
     name: value.name.slice(0, 120),
     kind,
     color,
-    position: readVec(value.position, vec3()),
-    rotation: readVec(value.rotation, vec3()),
-    scale: readVec(value.scale, vec3(1, 1, 1))
+    position,
+    rotation,
+    scale
   };
   if (kind === 'mesh') {
     const geometry = value.geometry as Record<string, unknown> | undefined;
     if (!geometry || !Array.isArray(geometry.positions) || !Array.isArray(geometry.indices)) return null;
-    const positions = geometry.positions.map(Number);
-    const indices = geometry.indices.map(Number);
-    if (positions.some((n) => !Number.isFinite(n)) || indices.some((n) => !Number.isInteger(n) || n < 0)) return null;
+    const positionsRaw = geometry.positions;
+    const indicesRaw = geometry.indices;
+    if (positionsRaw.length === 0 || positionsRaw.length % 3 !== 0) return null;
+    if (indicesRaw.length === 0 || indicesRaw.length % 3 !== 0) return null;
+    let positionsNeedCopy = false;
+    for (const input of positionsRaw) {
+      const n = Number(input);
+      if (!Number.isFinite(n) || Math.abs(n) > maxFloat32Magnitude) return null;
+      if (typeof input !== 'number') positionsNeedCopy = true;
+    }
+    let indicesNeedCopy = false;
+    const vertexCount = positionsRaw.length / 3;
+    for (const input of indicesRaw) {
+      const n = Number(input);
+      if (!Number.isInteger(n) || n < 0 || n >= vertexCount) return null;
+      if (typeof input !== 'number') indicesNeedCopy = true;
+    }
+    const positions = positionsNeedCopy ? positionsRaw.map(Number) : positionsRaw as number[];
+    const indices = indicesNeedCopy ? indicesRaw.map(Number) : indicesRaw as number[];
     object.geometry = { positions, indices };
   }
   return object;
