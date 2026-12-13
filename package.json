@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:stress": "node --expose-gc node_modules/vite-node/vite-node.mjs scripts/stress-hardening.ts",
     "electron": "electron .",
     "start": "npm run build && electron .",
     "pack:linux": "npm run build && electron-builder --linux AppImage",

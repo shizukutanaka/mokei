@@ -1,6 +1,6 @@
 # Mokei MVP STATUS
 
-更新: 2026-11-28 / ブランチ: `feat/mvp`
+更新: 2026-12-13 / ブランチ: `lane/stress-hardening`
 
 ## 作ったもの
 
@@ -28,20 +28,20 @@
 
 コマンド: `npm test -- --reporter=verbose`
 
-- **18/18 passed**（1 test file）
+- **33/33 passed**（2 test files。第2ラウンドで15件追加）
 - 往復一致: GLB/OBJ/STL すべて pass（6 primitive を含むシーンで個数・変換・色・world bounds）
 - 壊れた入力: corrupt GLB/OBJ/STL、外部参照GLB、誤形式/重複IDプロジェクトで pass
 - 最初の成功シナリオ（box を置く→変形→GLB export→再読込→同じ形状）: pass
-- 100個シーンの core 実測: **editing 13.52ms、project serialize+parse 0.73ms**
-- テスト全体時間: 11.51s（実行環境込み。テスト自体は524ms）
+- 第1ラウンド時点の100個シーン core 実測: **editing 13.52ms、project serialize+parse 0.73ms**（第2ラウンド最終実行は共有ホスト負荷で editing 219.57ms、serialize+parse 8.24msまで悪化したが合格）
+- 第2ラウンド最終実行のテスト全体時間: 21.30s（実行環境込み。テスト自体は10.61s）
 
 ### ビルド
 
 コマンド: `npm run build`
 
 - **pass**（TypeScript + Vite production build）
-- 実測: 20.29s（負荷の高い共有環境での実測。12.58–36.01sの幅があった）
-- 出力: `dist/index.html` 0.61kB、CSS 4.58kB、JS 826.13kB（gzip 224.03kB）
+- 第2ラウンド最終実行の実測: 42.28s（負荷の高い共有環境。第1ラウンドでは12.58–36.01sの幅があった）
+- 出力: `dist/index.html` 0.61kB、CSS 4.58kB、JS 832.39kB（gzip 225.78kB）
 - Vite の chunk size warning はあるが、ローカル配布デスクトップアプリの初期 MVP では分割しない判断。
 
 ### Electron 起動 + UI + 往復 + 100個シーン
@@ -81,13 +81,28 @@
 - STL metadata のブラウザ側 base64url decode（Node Buffer 非依存）も pass
 - プロジェクト JSON: pass
 
+## 大入力の実測（2026-12-13）
+
+環境: Linux x86_64（kernel 7.0.0-56-generic）、Node v24.22.1。Electron UI ではなく core の入出力を `npm run test:stress` で直接計測した。Xvfb/SwiftShader は使っていない。共有ホスト上で他プロセス負荷が高く、時間値は実行ごとに大きく動くため、再現性のある絶対性能ではなくこの環境での実測値として読むこと。
+
+計測方法: 入力生成は計時前に行い、import/parse・export/serialize・reimport を `performance.now()` で測定。メモリは `--expose-gc` 下で強制GCした Node プロセス RSS の増分で、10ms間隔サンプルの概算ピーク。往復一致は export→reimport 後のオブジェクト数・三角形数・頂点インデックス順に沿った量子化座標ハッシュの一致。プロジェクト JSON はこれに加えて serialize 後の文字列が元と完全一致することも確認した。
+
+| 入力 | 入力サイズ / 三角形数 | 初回読み込み | 書き出し / serialize | 再読み込み | 出力サイズ | RSS増分概算 | 往復一致 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| プロジェクト JSON | 97.58MiB / 1,170,450 | parse 6.802s | serialize 4.383s | reparseは実施（個別計時なし） | 97.58MiB | +175.53MB | pass（文字列完全一致） |
+| GLB | 99.91MiB / 970,000 | import 3.902s | export 9.505s | reimport 3.223s | 77.71MiB | +427.13MB | pass |
+| OBJ | 28.36MiB / 1,000,000 | import 11.219s | export 4.577s | reimport 8.448s | 28.36MiB | +106.33MB | pass |
+| バイナリSTL | 47.68MiB / 1,000,000 | import 2.584s | export 2.176s | reimport 2.607s | 47.68MiB | +342.46MB | pass |
+
+このラウンドで、GLB export が内部保持用の頂点/インデックス配列を JSON extras へ重複して埋め込み100MiB上限を超える欠陥、巨大シーンのASCII STLが100MiBを超えて再読込できない欠陥を修正した。GLB/OBJ/STL/プロジェクト JSON について、途中切断・宣言長不一致・NaN/Infinity・float32範囲外座標・不正インデックスを既定値へ黙って置き換えず、理由付きで拒否する回帰テストも追加した。OBJ は有効な前方参照を受け付けるようにし、100万三角形の再読込は負荷下で約33sだった初期実測から8.448sへ改善した。
+
 ## 未検証項目
 
 - Windows/macOS 実機での起動、表示、ファイルダイアログ、パッケージインストール/アンインストール。
 - Windows NSIS インストーラ作成（wine 不足）。macOS dmg 作成。
 - 実GPU環境での表示 latency。ここの環境は GPU なしの Xvfb/SwiftShader で、コンポジタ待ちが環境負荷に強く依存する。
 - 初心者の真人間が「チュートリアルなしで5分以内」に到達するかの観察。自動シナリオは93ms–1.5sで通るが、発見可能性そのものは人間による評価が必要。
-- 100MiB上限近辺や100万三角形上限近辺の大きな入力での実使用性能。
+- 大入力を Electron UI 経由で開いたときの操作応答。core の入出力性能と往復一致は上記で実測したが、UI 上の編集体感は未検証。
 - ドラッグ変形の実マウス操作は Three.js TransformControls 配線と数値/状態更新で確認したが、人間のポインタ操作そのものは自動再現していない。
 
 ## 反復で得た視点と捨てた前提
